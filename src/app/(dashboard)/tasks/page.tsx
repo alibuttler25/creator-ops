@@ -1,15 +1,9 @@
-import { CheckSquare } from "lucide-react";
+import type { Metadata } from "next";
 
-import { ComingSoon } from "@/components/shared/ComingSoon";
+import { TasksScreen } from "@/features/tasks/components/TasksScreen";
 
-export const metadata = { title: "Tasks" };
+export const metadata: Metadata = { title: "Tasks" };
 
 export default function TasksPage() {
-  return (
-    <ComingSoon
-      title="Tasks"
-      description="Task list with filters, search, assignees, and priorities."
-      icon={CheckSquare}
-    />
-  );
+  return <TasksScreen />;
 }

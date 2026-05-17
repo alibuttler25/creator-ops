@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { env } from "@/lib/env";
 import type { Database } from "@/types/database";
@@ -8,8 +9,10 @@ import type { Database } from "@/types/database";
  * Server-side Supabase client. Use inside Server Components, Server
  * Actions, Route Handlers, and middleware-aware code paths. Reads /
  * writes the auth cookies on each request so sessions stay in sync.
+ *
+ * Cast normalises the generic signature; see `client.ts`.
  */
-export function createClient() {
+export function createClient(): SupabaseClient<Database> {
   const cookieStore = cookies();
 
   return createServerClient<Database>(
@@ -38,5 +41,5 @@ export function createClient() {
         },
       },
     },
-  );
+  ) as unknown as SupabaseClient<Database>;
 }
