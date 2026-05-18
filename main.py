@@ -1,0 +1,62 @@
+"""FastAPI entrypoint for the AI auto clipper MVP."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from core.config import settings
+from core.logging_config import configure_logging, get_logger
+from routes.clipper import router as clipper_router
+from routes.health import router as health_router
+from utils.errors import ClipperError
+
+configure_logging()
+logger = get_logger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings.ensure_directories()
+    logger.info(
+        "Auto clipper API ready (model=%s, downloads=%s, audio=%s, transcripts=%s)",
+        settings.whisper_model,
+        settings.downloads_dir,
+        settings.audio_dir,
+        settings.transcripts_dir,
+    )
+    yield
+
+
+def create_app() -> FastAPI:
+    """Build and return the FastAPI application instance."""
+    app = FastAPI(
+        title="AI Auto Clipper API",
+        description=(
+            "Local MVP that downloads a YouTube video with yt-dlp, extracts audio "
+            "with FFmpeg, and produces a Whisper transcript saved as JSON with "
+            "timestamps."
+        ),
+        version="0.1.0",
+        lifespan=_lifespan,
+    )
+
+    app.include_router(health_router)
+    app.include_router(clipper_router)
+
+    @app.exception_handler(ClipperError)
+    async def _handle_clipper_error(_: Request, exc: ClipperError) -> JSONResponse:
+        # Safety net for any ClipperError that escapes the route-level mapping.
+        logger.error("Unhandled ClipperError: %s", exc)
+        return JSONResponse(
+            status_code=500,
+            content={"error": exc.__class__.__name__, "detail": str(exc)},
+        )
+
+    return app
+
+
+app = create_app()
