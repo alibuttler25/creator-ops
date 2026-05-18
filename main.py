@@ -13,6 +13,7 @@ from core.logging_config import configure_logging, get_logger
 from routes.analyzer import router as analyzer_router
 from routes.clipper import router as clipper_router
 from routes.health import router as health_router
+from routes.render import router as render_router
 from utils.errors import ClipperError
 
 configure_logging()
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(clipper_router)
     app.include_router(analyzer_router)
+    app.include_router(render_router)
 
     @app.exception_handler(ClipperError)
     async def _handle_clipper_error(_: Request, exc: ClipperError) -> JSONResponse:

@@ -19,4 +19,5 @@ def health() -> HealthResponse:
         downloads_dir=str(settings.downloads_dir),
         audio_dir=str(settings.audio_dir),
         transcripts_dir=str(settings.transcripts_dir),
+        clips_dir=str(settings.clips_dir),
     )

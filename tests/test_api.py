@@ -43,6 +43,7 @@ def test_health_endpoint(client: TestClient) -> None:
     assert body["downloads_dir"]
     assert body["audio_dir"]
     assert body["transcripts_dir"]
+    assert body["clips_dir"]
 
 
 def test_create_clip_success(
