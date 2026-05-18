@@ -34,6 +34,9 @@ class Settings:
     transcripts_dir: Path = field(
         default_factory=lambda: _env_path("TRANSCRIPTS_DIR", PROJECT_ROOT / "transcripts")
     )
+    clips_dir: Path = field(
+        default_factory=lambda: _env_path("CLIPS_DIR", PROJECT_ROOT / "clips")
+    )
 
     whisper_model: str = os.getenv("WHISPER_MODEL", "base")
     whisper_device: str | None = os.getenv("WHISPER_DEVICE")  # e.g. "cpu" or "cuda"
@@ -44,11 +47,24 @@ class Settings:
     audio_sample_rate: int = int(os.getenv("AUDIO_SAMPLE_RATE", "16000"))
     audio_channels: int = int(os.getenv("AUDIO_CHANNELS", "1"))
 
+    # Clip rendering defaults. CRF 18 is visually transparent for libx264 and
+    # is the standard setting for "preserve HD quality".
+    clip_video_codec: str = os.getenv("CLIP_VIDEO_CODEC", "libx264")
+    clip_audio_codec: str = os.getenv("CLIP_AUDIO_CODEC", "aac")
+    clip_crf: int = int(os.getenv("CLIP_CRF", "18"))
+    clip_preset: str = os.getenv("CLIP_PRESET", "medium")
+    clip_audio_bitrate: str = os.getenv("CLIP_AUDIO_BITRATE", "192k")
+
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
 
     def ensure_directories(self) -> None:
         """Make sure the working directories exist on disk."""
-        for d in (self.downloads_dir, self.audio_dir, self.transcripts_dir):
+        for d in (
+            self.downloads_dir,
+            self.audio_dir,
+            self.transcripts_dir,
+            self.clips_dir,
+        ):
             d.mkdir(parents=True, exist_ok=True)
 
 

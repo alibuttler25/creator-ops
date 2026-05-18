@@ -16,6 +16,8 @@ audio/*
 !audio/.gitkeep
 transcripts/*
 !transcripts/.gitkeep
+clips/*
+!clips/.gitkeep
 
 # Caches
 .pytest_cache/

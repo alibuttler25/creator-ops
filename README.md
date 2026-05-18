@@ -19,13 +19,15 @@ This is the **local pipeline only** — no frontend, no SaaS features.
 ├── routes/
 │   ├── clipper.py         # POST /clips
 │   ├── analyzer.py        # POST /clips/analyze
+│   ├── render.py          # POST /clips/render
 │   ├── health.py          # GET /health
 │   └── schemas.py         # Pydantic request/response models
 ├── services/
 │   ├── downloader.py      # yt-dlp wrapper
-│   ├── audio.py           # FFmpeg wrapper
+│   ├── audio.py           # FFmpeg audio-extraction wrapper
 │   ├── transcriber.py     # Whisper wrapper
 │   ├── analyzer.py        # Transcript -> ranked clip candidates
+│   ├── clipper.py         # FFmpeg clip renderer (sequential, HD-preserving)
 │   └── pipeline.py        # Orchestration: download -> audio -> transcript
 ├── utils/
 │   ├── errors.py          # Exception hierarchy
@@ -33,7 +35,8 @@ This is the **local pipeline only** — no frontend, no SaaS features.
 │   └── validators.py      # YouTube URL validation
 ├── downloads/             # Output: downloaded MP4s
 ├── audio/                 # Intermediate: extracted audio (wav by default)
-├── transcripts/           # Output: Whisper transcript JSON
+├── transcripts/           # Output: Whisper transcript JSON + *.clips.json
+├── clips/                 # Output: rendered clip MP4s
 └── tests/                 # Unit tests
 ```
 
@@ -64,6 +67,7 @@ Then:
 - `GET http://localhost:8000/health` — service status
 - `POST http://localhost:8000/clips` with `{"url": "https://www.youtube.com/watch?v=..."}` to run the full pipeline
 - `POST http://localhost:8000/clips/analyze` with `{"transcript_path": "transcripts/foo.json"}` to score an existing transcript
+- `POST http://localhost:8000/clips/render` to cut + export ranked clips as HD MP4s
 - OpenAPI docs at `http://localhost:8000/docs`
 
 ### Example request
@@ -145,6 +149,61 @@ curl -X POST http://localhost:8000/clips/analyze \
   -d '{"transcript": { ... whisper transcript ... }, "save": false}'
 ```
 
+### Render clips to MP4
+
+Once you have clip candidates (from the analyzer or by hand), the
+renderer cuts them out of the source video with ffmpeg and writes
+HD-preserving MP4s into `clips/`. **Rendering is strictly sequential** —
+a module-level lock serializes ffmpeg invocations even across
+concurrent requests.
+
+```bash
+curl -X POST http://localhost:8000/clips/render \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "video_path": "downloads/dQw4w9WgXcQ_....mp4",
+    "clips_path": "transcripts/dQw4w9WgXcQ_....clips.json"
+  }'
+```
+
+Or with inline clip specs:
+
+```bash
+curl -X POST http://localhost:8000/clips/render \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "video_path": "downloads/foo.mp4",
+    "clips": [
+      {"title": "Biggest creator mistake", "start": 120, "end": 190},
+      {"title": "The secret to thumbnails", "start": 240, "end": 305}
+    ]
+  }'
+```
+
+Response:
+
+```json
+{
+  "source": "downloads/foo.mp4",
+  "rendered": [
+    {
+      "title": "Biggest creator mistake",
+      "start": 120,
+      "end": 190,
+      "duration": 70.0,
+      "path": "clips/foo__01__000120-000190__Biggest_creator_mistake.mp4",
+      "rendered_in_seconds": 4.812
+    }
+  ],
+  "failed": [],
+  "rendered_count": 1,
+  "failed_count": 0
+}
+```
+
+The encoder defaults (`libx264`, `crf=18`, `preset=medium`, `aac@192k`)
+preserve HD quality; tune via `CLIP_*` env vars or per-request fields.
+
 ## Configuration
 
 All settings are read from environment variables with sensible defaults:
@@ -161,6 +220,12 @@ All settings are read from environment variables with sensible defaults:
 | `AUDIO_FORMAT` | `wav` | Audio format for the intermediate file |
 | `AUDIO_SAMPLE_RATE` | `16000` | Audio sample rate (Hz) |
 | `AUDIO_CHANNELS` | `1` | Audio channels |
+| `CLIPS_DIR` | `./clips` | Where rendered clip MP4s are saved |
+| `CLIP_VIDEO_CODEC` | `libx264` | Encoder for clip renders |
+| `CLIP_AUDIO_CODEC` | `aac` | Audio encoder for clip renders |
+| `CLIP_CRF` | `18` | x264 CRF (lower = higher quality) |
+| `CLIP_PRESET` | `medium` | x264 preset |
+| `CLIP_AUDIO_BITRATE` | `192k` | Audio bitrate for clip renders |
 | `LOG_LEVEL` | `INFO` | Logging level |
 
 ## Tests

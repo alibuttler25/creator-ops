@@ -44,6 +44,7 @@ class HealthResponse(BaseModel):
     downloads_dir: str
     audio_dir: str
     transcripts_dir: str
+    clips_dir: str
 
 
 class ErrorResponse(BaseModel):
@@ -117,3 +118,85 @@ class AnalyzeResponse(BaseModel):
     output_path: str | None = None
     transcript_duration: float | None = None
     segment_count: int | None = None
+
+
+class ClipSpecModel(BaseModel):
+    """A single clip range to render."""
+
+    start: float = Field(..., ge=0, description="Clip start in seconds.")
+    end: float = Field(..., gt=0, description="Clip end in seconds (must be > start).")
+    title: str | None = Field(default=None, description="Optional clip title.")
+
+    @model_validator(mode="after")
+    def _validate_range(self) -> ClipSpecModel:
+        if self.end <= self.start:
+            raise ValueError("'end' must be greater than 'start'.")
+        return self
+
+
+class RenderRequest(BaseModel):
+    """Request body for the clip render endpoint.
+
+    Exactly one of ``clips`` or ``clips_path`` must be supplied.
+    """
+
+    video_path: str = Field(..., description="Path to the source video file.")
+    clips: list[ClipSpecModel] | None = Field(
+        default=None,
+        description="Inline list of clip specs (mutually exclusive with clips_path).",
+    )
+    clips_path: str | None = Field(
+        default=None,
+        description="Path to a clip candidates JSON file (typically a *.clips.json).",
+    )
+    output_dir: str | None = Field(
+        default=None,
+        description="Override output directory (defaults to settings.clips_dir).",
+    )
+    video_codec: str | None = Field(default=None)
+    audio_codec: str | None = Field(default=None)
+    crf: int | None = Field(default=None, ge=0, le=51)
+    preset: str | None = Field(default=None)
+    audio_bitrate: str | None = Field(default=None)
+    overwrite: bool = Field(default=True)
+    continue_on_error: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def _exactly_one_source(self) -> RenderRequest:
+        has_inline = bool(self.clips)
+        has_path = bool(self.clips_path)
+        if has_inline == has_path:
+            raise ValueError(
+                "Provide exactly one of 'clips' or 'clips_path'."
+            )
+        return self
+
+
+class RenderedClipModel(BaseModel):
+    """A successfully rendered clip."""
+
+    title: str
+    start: float
+    end: float
+    duration: float
+    path: str
+    rendered_in_seconds: float
+
+
+class FailedClipModel(BaseModel):
+    """A clip that failed to render (only present when continue_on_error=True)."""
+
+    title: str | None = None
+    start: float
+    end: float
+    error: str
+
+
+class RenderResponse(BaseModel):
+    """Response from the clip render endpoint."""
+
+    source: str
+    rendered: list[RenderedClipModel]
+    failed: list[FailedClipModel]
+    rendered_count: int
+    failed_count: int
