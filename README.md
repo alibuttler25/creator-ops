@@ -18,12 +18,14 @@ This is the **local pipeline only** — no frontend, no SaaS features.
 │   └── logging_config.py  # Centralized logging
 ├── routes/
 │   ├── clipper.py         # POST /clips
+│   ├── analyzer.py        # POST /clips/analyze
 │   ├── health.py          # GET /health
 │   └── schemas.py         # Pydantic request/response models
 ├── services/
 │   ├── downloader.py      # yt-dlp wrapper
 │   ├── audio.py           # FFmpeg wrapper
 │   ├── transcriber.py     # Whisper wrapper
+│   ├── analyzer.py        # Transcript -> ranked clip candidates
 │   └── pipeline.py        # Orchestration: download -> audio -> transcript
 ├── utils/
 │   ├── errors.py          # Exception hierarchy
@@ -60,7 +62,8 @@ uvicorn main:app --reload --host 0.0.0.0 --port 8000
 Then:
 
 - `GET http://localhost:8000/health` — service status
-- `POST http://localhost:8000/clips` with `{"url": "https://www.youtube.com/watch?v=..."}`
+- `POST http://localhost:8000/clips` with `{"url": "https://www.youtube.com/watch?v=..."}` to run the full pipeline
+- `POST http://localhost:8000/clips/analyze` with `{"transcript_path": "transcripts/foo.json"}` to score an existing transcript
 - OpenAPI docs at `http://localhost:8000/docs`
 
 ### Example request
@@ -110,6 +113,36 @@ The transcript JSON looks like:
     "video_duration_seconds": 213.0
   }
 }
+```
+
+### Analyze an existing transcript
+
+Once a transcript JSON exists (either from the pipeline or supplied
+externally), the analyzer scores it and returns ranked, non-overlapping
+60–80 second clip candidates:
+
+```bash
+curl -X POST http://localhost:8000/clips/analyze \
+  -H 'Content-Type: application/json' \
+  -d '{"transcript_path": "transcripts/dQw4w9WgXcQ_....json"}'
+```
+
+The response (and the saved `<stem>.clips.json` file) follow this shape:
+
+```json
+[
+  {"title": "Biggest creator mistake", "start": 120, "end": 190, "score": 92},
+  {"title": "The secret to thumbnails", "start": 240, "end": 305, "score": 86}
+]
+```
+
+Inline analysis (no file) is also supported by passing the transcript
+body directly:
+
+```bash
+curl -X POST http://localhost:8000/clips/analyze \
+  -H 'Content-Type: application/json' \
+  -d '{"transcript": { ... whisper transcript ... }, "save": false}'
 ```
 
 ## Configuration
