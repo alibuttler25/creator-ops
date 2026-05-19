@@ -27,6 +27,7 @@ from typing import Any
 
 from core.config import settings
 from core.logging_config import get_logger
+from services.vertical import vertical_filter_chain
 from utils.errors import ClipRenderError, DependencyMissingError
 from utils.paths import slugify
 
@@ -121,6 +122,8 @@ def render_clips(
     audio_bitrate: str | None = None,
     overwrite: bool = True,
     continue_on_error: bool = False,
+    vertical: bool = False,
+    subtitles_paths: list[Path | None] | None = None,
 ) -> RenderResult:
     """Render each clip in ``clips`` sequentially from ``video_path``.
 
@@ -135,6 +138,12 @@ def render_clips(
         overwrite: If False, raise when a target file already exists.
         continue_on_error: If True, capture failed clips and keep going.
             If False, the first failure is re-raised as :class:`ClipRenderError`.
+        vertical: When True, center-crop + scale each clip to a 9:16 1080x1920
+            output. Uses :func:`services.vertical.vertical_filter_chain`.
+        subtitles_paths: Optional list of ``.srt`` paths (one per clip, in
+            order). Each non-None entry is burned into the matching clip via
+            ffmpeg's ``subtitles`` filter. Pass ``None`` for clips that should
+            stay without captions.
 
     Returns:
         A :class:`RenderResult` listing rendered clips (and failures if any).
@@ -150,6 +159,12 @@ def render_clips(
     normalized = _normalize_clip_specs(clips)
     if not normalized:
         raise ClipRenderError("No clips provided to render")
+
+    if subtitles_paths is not None and len(subtitles_paths) != len(normalized):
+        raise ClipRenderError(
+            "subtitles_paths length must match clips length ("
+            f"got {len(subtitles_paths)} vs {len(normalized)})"
+        )
 
     # Probe the source duration once so we can reject clip ranges that fall
     # past the end of the video before invoking ffmpeg (which silently emits
@@ -180,6 +195,9 @@ def render_clips(
         for idx, spec in enumerate(normalized):
             try:
                 _validate_spec_bounds(spec, source_duration)
+                srt_path = (
+                    subtitles_paths[idx] if subtitles_paths is not None else None
+                )
                 out = _render_single(
                     ffmpeg=ffmpeg,
                     source=source,
@@ -188,6 +206,8 @@ def render_clips(
                     target_dir=target_dir,
                     encoder=encoder,
                     overwrite=overwrite,
+                    vertical=vertical,
+                    subtitles_path=srt_path,
                 )
                 rendered.append(out)
             except ClipRenderError as exc:
@@ -324,6 +344,8 @@ def _render_single(
     target_dir: Path,
     encoder: _EncoderConfig,
     overwrite: bool,
+    vertical: bool = False,
+    subtitles_path: Path | None = None,
 ) -> RenderedClip:
     title = spec.title or f"clip_{index + 1}"
     out_name = _clip_filename(source, spec, title, index)
@@ -333,7 +355,8 @@ def _render_single(
         raise ClipRenderError(f"Output already exists and overwrite=False: {out_path}")
 
     duration = spec.end - spec.start
-    cmd = [
+    vf_chain = _build_vf_chain(vertical=vertical, subtitles_path=subtitles_path)
+    cmd: list[str] = [
         ffmpeg,
         "-y" if overwrite else "-n",
         "-loglevel",
@@ -347,24 +370,30 @@ def _render_single(
         str(source),
         "-t",
         f"{duration:.3f}",
-        "-c:v",
-        encoder.video_codec,
-        "-crf",
-        str(encoder.crf),
-        "-preset",
-        encoder.preset,
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        encoder.audio_codec,
-        "-b:a",
-        encoder.audio_bitrate,
-        "-movflags",
-        "+faststart",
-        "-avoid_negative_ts",
-        "make_zero",
-        str(out_path),
     ]
+    if vf_chain:
+        cmd.extend(["-vf", vf_chain])
+    cmd.extend(
+        [
+            "-c:v",
+            encoder.video_codec,
+            "-crf",
+            str(encoder.crf),
+            "-preset",
+            encoder.preset,
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            encoder.audio_codec,
+            "-b:a",
+            encoder.audio_bitrate,
+            "-movflags",
+            "+faststart",
+            "-avoid_negative_ts",
+            "make_zero",
+            str(out_path),
+        ]
+    )
 
     logger.info(
         "[ffmpeg] clip %d/%s start=%.2fs end=%.2fs -> %s",
@@ -401,6 +430,26 @@ def _render_single(
         path=out_path,
         rendered_in_seconds=round(elapsed, 3),
     )
+
+
+def _build_vf_chain(
+    *, vertical: bool, subtitles_path: Path | None
+) -> str | None:
+    """Compose the ``-vf`` filter chain.
+
+    Order matters: crop/scale first (so subtitles are sized for the final
+    frame), then burn subtitles last. Returns ``None`` when no filter is
+    needed (preserves the existing stream-copy-friendly behaviour).
+    """
+    parts: list[str] = []
+    if vertical:
+        parts.append(vertical_filter_chain())
+    if subtitles_path is not None:
+        # Lazy import to avoid a cycle (captions imports nothing from clipper).
+        from services.captions import srt_to_ffmpeg_path
+
+        parts.append(f"subtitles='{srt_to_ffmpeg_path(subtitles_path)}'")
+    return ",".join(parts) if parts else None
 
 
 def _clip_filename(

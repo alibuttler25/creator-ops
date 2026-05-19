@@ -18,6 +18,13 @@ transcripts/*
 !transcripts/.gitkeep
 clips/*
 !clips/.gitkeep
+jobs/*
+!jobs/.gitkeep
+logs/*
+!logs/.gitkeep
+
+# Frontend (owned by the Next.js PR — leave it out of the backend stack)
+frontend/
 
 # Caches
 .pytest_cache/
