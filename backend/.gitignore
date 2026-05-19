@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Environment
+.env
+
+# Logs
+*.log
+
+# Runtime storage — keep dirs via .gitkeep, ignore contents.
+downloads/*
+audio/*
+transcripts/*
+clips/*
+logs/*
+temp/*
+!**/.gitkeep
