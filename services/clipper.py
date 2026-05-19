@@ -37,6 +37,9 @@ logger = get_logger(__name__)
 # ffmpeg invocations are serialized across threads/requests.
 _RENDER_LOCK = Lock()
 
+# Float tolerance (seconds) for comparing clip ends against source duration.
+_DURATION_TOLERANCE = 0.1
+
 
 @dataclass(frozen=True)
 class ClipSpec:
@@ -148,6 +151,11 @@ def render_clips(
     if not normalized:
         raise ClipRenderError("No clips provided to render")
 
+    # Probe the source duration once so we can reject clip ranges that fall
+    # past the end of the video before invoking ffmpeg (which silently emits
+    # 0-byte / truncated MP4s in that case).
+    source_duration = _probe_source_duration(source)
+
     rendered: list[RenderedClip] = []
     failed: list[FailedClip] = []
 
@@ -171,6 +179,7 @@ def render_clips(
         )
         for idx, spec in enumerate(normalized):
             try:
+                _validate_spec_bounds(spec, source_duration)
                 out = _render_single(
                     ffmpeg=ffmpeg,
                     source=source,
@@ -221,6 +230,67 @@ def _ensure_ffmpeg() -> str:
             "ffmpeg binary not found on PATH. Install ffmpeg before rendering clips."
         )
     return ffmpeg
+
+
+def _probe_source_duration(source: Path) -> float | None:
+    """Return the duration of ``source`` in seconds via ffprobe.
+
+    Returns ``None`` if ffprobe is unavailable or the duration cannot be
+    parsed — in that case bounds checking is skipped (best-effort).
+    """
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        logger.warning("ffprobe not on PATH; skipping clip range bounds check")
+        return None
+    cmd = [
+        ffprobe,
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(source),
+    ]
+    try:
+        completed = subprocess.run(  # noqa: S603 - controlled args
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:  # pragma: no cover - shutil.which guards this
+        return None
+    if completed.returncode != 0:
+        logger.warning(
+            "ffprobe failed on %s (exit %d): %s",
+            source.name,
+            completed.returncode,
+            (completed.stderr or "").strip(),
+        )
+        return None
+    raw = (completed.stdout or "").strip()
+    try:
+        return float(raw)
+    except ValueError:
+        logger.warning("ffprobe returned non-numeric duration for %s: %r", source.name, raw)
+        return None
+
+
+def _validate_spec_bounds(spec: ClipSpec, source_duration: float | None) -> None:
+    """Raise :class:`ClipRenderError` when ``spec`` falls outside the source."""
+    if source_duration is None:
+        return
+    if spec.start >= source_duration:
+        raise ClipRenderError(
+            f"Clip start {spec.start:.2f}s is at or past source duration "
+            f"({source_duration:.2f}s)"
+        )
+    if spec.end > source_duration + _DURATION_TOLERANCE:
+        raise ClipRenderError(
+            f"Clip end {spec.end:.2f}s exceeds source duration "
+            f"({source_duration:.2f}s)"
+        )
 
 
 def _normalize_clip_specs(
