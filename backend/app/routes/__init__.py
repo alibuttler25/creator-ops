@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from app.routes import health
+from app.routes import downloader, health
 
 
 def register_routes(app: FastAPI) -> None:
     """Wire all route modules into the FastAPI app."""
     app.include_router(health.router)
+    app.include_router(downloader.router)
