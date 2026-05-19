@@ -293,3 +293,63 @@ def test_render_result_to_dict_round_trip(
     assert payload["source"] == str(source_video)
     assert payload["rendered"][0]["title"] == "A title"
     assert payload["rendered"][0]["path"].endswith(".mp4")
+
+
+def test_render_rejects_clip_end_past_source_duration(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """Clip ending past the source duration must raise (source is ~5s)."""
+    with pytest.raises(ClipRenderError) as excinfo:
+        render_clips(
+            source_video,
+            [ClipSpec(start=2.0, end=10.0, title="overshoot")],
+            output_dir=tmp_path,
+        )
+    assert "exceeds source duration" in str(excinfo.value)
+
+
+def test_render_rejects_clip_start_at_source_end(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """Clip starting at/past the source end must raise (source is ~5s)."""
+    with pytest.raises(ClipRenderError) as excinfo:
+        render_clips(
+            source_video,
+            [ClipSpec(start=20.0, end=25.0, title="past end")],
+            output_dir=tmp_path,
+        )
+    assert "past source duration" in str(excinfo.value)
+
+
+def test_render_continue_on_error_captures_out_of_bounds(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """Bounds failures must be captured in failed[] when continue_on_error."""
+    result = render_clips(
+        source_video,
+        [
+            ClipSpec(start=0.0, end=2.0, title="good"),
+            ClipSpec(start=2.0, end=99.0, title="bad"),
+        ],
+        output_dir=tmp_path,
+        continue_on_error=True,
+    )
+    assert len(result.rendered) == 1
+    assert result.rendered[0].title == "good"
+    assert len(result.failed) == 1
+    assert result.failed[0].title == "bad"
+    assert "exceeds source duration" in result.failed[0].error
+
+
+def test_render_allows_clip_within_tolerance_of_source_end(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """Clip ending just slightly past source duration (within tolerance) must pass."""
+    # Source is exactly 5s; ending at 5.05s is within the 0.1s tolerance.
+    result = render_clips(
+        source_video,
+        [ClipSpec(start=4.0, end=5.05, title="edge")],
+        output_dir=tmp_path,
+    )
+    assert len(result.rendered) == 1
+    assert result.rendered[0].path.exists()
