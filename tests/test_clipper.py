@@ -187,6 +187,76 @@ def test_render_serializes_concurrent_calls(
     assert seen, "no renders observed"
 
 
+def test_render_with_vertical_writes_1080x1920_mp4(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """9:16 conversion: source 1280x720 -> rendered 1080x1920."""
+    result = render_clips(
+        source_video,
+        [ClipSpec(start=0.5, end=2.5, title="vertical")],
+        output_dir=tmp_path,
+        vertical=True,
+    )
+    assert len(result.rendered) == 1
+    width, height = _probe_resolution(result.rendered[0].path)
+    assert (width, height) == (1080, 1920)
+
+
+def test_render_with_captions_burns_subtitles(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """Captions: rendering with an SRT file completes without ffmpeg error."""
+    srt_path = tmp_path / "cap.srt"
+    srt_path.write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\nHello world.\n\n",
+        encoding="utf-8",
+    )
+    result = render_clips(
+        source_video,
+        [ClipSpec(start=0.0, end=2.0, title="captioned")],
+        output_dir=tmp_path,
+        subtitles_paths=[srt_path],
+    )
+    assert len(result.rendered) == 1
+    # The rendered clip must still exist and be non-empty.
+    out_path = result.rendered[0].path
+    assert out_path.exists()
+    assert out_path.stat().st_size > 1024  # actual MP4, not a 262-byte stub
+
+
+def test_render_with_captions_and_vertical_both_applied(
+    source_video: Path, tmp_path: Path
+) -> None:
+    srt_path = tmp_path / "cap.srt"
+    srt_path.write_text(
+        "1\n00:00:00,000 --> 00:00:02,000\nVertical caption.\n\n",
+        encoding="utf-8",
+    )
+    result = render_clips(
+        source_video,
+        [ClipSpec(start=0.0, end=2.0, title="combo")],
+        output_dir=tmp_path,
+        vertical=True,
+        subtitles_paths=[srt_path],
+    )
+    assert len(result.rendered) == 1
+    width, height = _probe_resolution(result.rendered[0].path)
+    assert (width, height) == (1080, 1920)
+
+
+def test_render_subtitles_paths_length_mismatch_raises(
+    source_video: Path, tmp_path: Path
+) -> None:
+    """Mismatched subtitles_paths length is caught before ffmpeg runs."""
+    with pytest.raises(ClipRenderError, match="length"):
+        render_clips(
+            source_video,
+            [ClipSpec(0.0, 1.0), ClipSpec(1.0, 2.0)],
+            output_dir=tmp_path,
+            subtitles_paths=[None],  # only 1, but 2 clips
+        )
+
+
 def test_render_rejects_missing_source(tmp_path: Path) -> None:
     with pytest.raises(ClipRenderError):
         render_clips(tmp_path / "missing.mp4", [ClipSpec(0.0, 1.0)])

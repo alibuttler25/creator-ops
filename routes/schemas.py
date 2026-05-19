@@ -200,3 +200,71 @@ class RenderResponse(BaseModel):
     failed: list[FailedClipModel]
     rendered_count: int
     failed_count: int
+
+
+# --- Async job adapter schemas ----------------------------------------------
+
+
+class ProcessRequest(BaseModel):
+    """Request body for ``POST /process``."""
+
+    url: HttpUrl = Field(..., description="The YouTube video URL to process.")
+
+
+class ProcessResponse(BaseModel):
+    """Returned immediately from ``POST /process``."""
+
+    job_id: str
+
+
+class DownloadItemModel(BaseModel):
+    """A downloadable rendered clip surfaced to the frontend."""
+
+    id: str
+    title: str
+    url: str
+    filename: str
+
+
+class JobStateResponse(BaseModel):
+    """Response shape for ``GET /status/{job_id}`` and ``POST /render``."""
+
+    job_id: str
+    status: str
+    stage: str
+    progress: int | None = None
+    error: str | None = None
+    downloads: list[DownloadItemModel] | None = None
+
+
+class JobClipModel(BaseModel):
+    """A clip candidate as returned by ``GET /clips/{job_id}``."""
+
+    id: str
+    title: str
+    start: float
+    end: float
+    score: int
+    duration: float
+
+
+class JobClipsResponse(BaseModel):
+    """Response shape for ``GET /clips/{job_id}``."""
+
+    job_id: str
+    clips: list[JobClipModel]
+
+
+class JobRenderRequest(BaseModel):
+    """Request body for the async ``POST /render`` route."""
+
+    job_id: str = Field(..., min_length=1)
+    clip_ids: list[str] = Field(default_factory=list)
+    vertical: bool = Field(
+        default=True,
+        description="Convert each clip to a 9:16 vertical export (center crop).",
+    )
+    captions: bool = Field(
+        default=True,
+        description="Burn lightweight SRT captions into each clip.",
+    )
