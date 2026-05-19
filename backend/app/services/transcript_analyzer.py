@@ -76,6 +76,8 @@ def analyze(transcript_path: Path | str, max_clips: int = 5) -> list[ClipCandida
     except (json.JSONDecodeError, KeyError, ValueError, TypeError) as exc:
         raise InvalidTranscriptError(f"Bad transcript {src}: {exc}") from exc
 
+    # Drop windows with zero viral signal — they aren't really "detected" clips.
+    candidates = [c for c in candidates if c.score > 0]
     selected = _select_top_non_overlapping(candidates, max_clips)
     _persist(src, selected)
     logger.info("Analyzed %s -> %d candidates, %d selected",
